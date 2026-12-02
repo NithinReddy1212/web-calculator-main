@@ -1,52 +1,50 @@
 pipeline {
+
     agent any
 
     tools {
         maven 'maven'
     }
 
-    environment {
-        AWS_REGION = "ap-south-1"
-        AWS_ACCOUNT_ID = "516311263965"
-        ECR_REPO = "web-calculator"
-
-        IMAGE = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
-    }
-
     stages {
 
-        stage('SCM') {
+        stage("checkout-scm") {
             steps {
                 git branch: 'main',
-                url: 'https://github.com/ddevsec-blip/web-calculator.git'
+                    url: 'https://github.com/NithinReddy1212/web-calculator-main.git'
             }
         }
 
-        stage('Build') {
+        stage("package") {
             steps {
                 sh 'mvn clean package'
             }
         }
 
-        stage('Docker Image Build') {
+        stage("quality-analysis") {
             steps {
-                sh '''
-                docker build -t $IMAGE:${BUILD_NUMBER} .
-                '''
+                withSonarQubeEnv(
+                    installationName: 'sonar',
+                    credentialsId: 'sonar-token'
+                ) {
+                    sh '''
+                        mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+                    '''
+                }
             }
         }
-
-        stage('Push Image to ECR') {
-            steps {
-                sh '''
-                aws ecr get-login-password --region $AWS_REGION | \
-                docker login --username AWS --password-stdin \
-                $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com
-
-                docker push $IMAGE:${BUILD_NUMBER}
-                '''
-            }
+        stage("publish-to-nexus") {
+    steps {
+        withCredentials([usernamePassword(
+            credentialsId: 'nexus',
+            usernameVariable: 'NEXUS_USERNAME',
+            passwordVariable: 'NEXUS_PASSWORD'
+        )]) {
+            sh '''
+                mvn deploy -s settings.xml
+            '''
         }
-
     }
 }
+            
+  
